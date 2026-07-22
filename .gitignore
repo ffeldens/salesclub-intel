@@ -1,0 +1,42 @@
+# === Segredos (NUNCA commitar) ===
+.env
+.env.*
+!.env.example
+*.env
+SENHAS.docx
+~$*
+
+# === Documentos / decks (binários, não são código) ===
+*.pdf
+*.pptx
+*.docx
+slide-*.jpg
+*.xlsx
+
+# === Temporários ===
+*.tmp
+.~lock.*#
+*.log
+
+# === Python ===
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# === Node / frontend build ===
+node_modules/
+dist/
+.vite/
+build/
+
+# === Runtime / dados / backups ===
+data/
+reports/
+backups/
+
+# === OS ===
+.DS_Store
+Thumbs.db
