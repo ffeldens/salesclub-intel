@@ -385,6 +385,14 @@ class ReportGeneratorService:
             )
             ai_response = generate_with_fallback(SYSTEM_PROMPT, user_prompt)
 
+            # Guarda: sem conteúdo textual, falha graciosamente (não quebra)
+            if not ai_response.content:
+                logger.error("IA retornou conteúdo vazio — marcando relatório como FAILED.")
+                report.status = ReportStatusEnum.FAILED
+                report.raw_ai_response = ai_response.content or ""
+                db.commit()
+                return
+
             # 2. Parse AI response
             try:
                 # Clean potential markdown wrapping

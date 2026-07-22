@@ -44,7 +44,23 @@ def _call_anthropic(system_prompt: str, user_prompt: str) -> AIResponse:
         messages=[{"role": "user", "content": user_prompt}],
     )
 
-    content = response.content[0].text
+    # Coleta o texto de TODOS os blocos de texto (robusto a modelos que retornam
+    # blocos não-texto, ex.: 'thinking', antes do texto — caso contrário
+    # response.content[0].text pode vir None e quebrar o parser).
+    text_parts = [
+        (getattr(b, "text", "") or "")
+        for b in (response.content or [])
+        if getattr(b, "type", None) == "text"
+    ]
+    content = "".join(text_parts).strip()
+    if not content:
+        blocks = [getattr(b, "type", None) for b in (response.content or [])]
+        logger.warning(
+            f"Anthropic retornou sem conteúdo de texto (stop_reason={response.stop_reason}, "
+            f"blocos={blocks}). Vai tentar o fallback."
+        )
+        raise ValueError("Anthropic response has no text content")
+
     input_tokens = response.usage.input_tokens
     output_tokens = response.usage.output_tokens
     cost = _calculate_cost("anthropic", input_tokens, output_tokens)
@@ -82,6 +98,11 @@ def _call_openai(system_prompt: str, user_prompt: str) -> AIResponse:
     )
 
     content = response.choices[0].message.content
+    if not content:
+        logger.warning(
+            f"OpenAI retornou sem conteúdo (finish_reason={response.choices[0].finish_reason})."
+        )
+        raise ValueError("OpenAI response has no content")
     input_tokens = response.usage.prompt_tokens
     output_tokens = response.usage.completion_tokens
     cost = _calculate_cost("openai", input_tokens, output_tokens)

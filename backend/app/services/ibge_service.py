@@ -34,7 +34,11 @@ async def _fetch_json(url: str) -> Optional[list | dict]:
 def _fetch_json_sync(url: str) -> Optional[list | dict]:
     """Synchronous version for use in background tasks."""
     try:
-        with httpx.Client(timeout=TIMEOUT) as client:
+        with httpx.Client(
+            timeout=TIMEOUT,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; SalesClubIntel/1.0)"},
+            follow_redirects=True,
+        ) as client:
             resp = client.get(url)
             resp.raise_for_status()
             return resp.json()
@@ -145,23 +149,34 @@ def fetch_currency_rates() -> dict:
     sustenta recomendações (hedge, precificação, timing de compras). Antes,
     NENHUMA fonte trazia o câmbio real — 'fetch_exchange_rate' devolve Selic/CDI.
     """
-    url = "https://economia.awesomeapi.com.br/last/USD-BRL,EUR-BRL"
-    data = _fetch_json_sync(url)
-    if not data or not isinstance(data, dict):
-        return {"available": False, "error": "Currency rates not available"}
+    # 1) Fonte primária: AwesomeAPI (Banco Central, tempo real)
+    data = _fetch_json_sync("https://economia.awesomeapi.com.br/last/USD-BRL,EUR-BRL")
+    if isinstance(data, dict):
+        result = {}
+        for api_key, out_key in (("USDBRL", "usd_brl"), ("EURBRL", "eur_brl")):
+            item = data.get(api_key)
+            if item:
+                result[out_key] = {
+                    "cotacao": item.get("bid"),
+                    "variacao_pct": item.get("pctChange"),
+                    "data": item.get("create_date"),
+                }
+        if result:
+            return {"available": True, "fonte": "awesomeapi", **result}
 
+    # 2) Fallback grátis: Frankfurter (BCE) — resiliente a 429 da AwesomeAPI
+    logger.info("AwesomeAPI indisponível; tentando Frankfurter (BCE) para câmbio...")
     result = {}
-    for api_key, out_key in (("USDBRL", "usd_brl"), ("EURBRL", "eur_brl")):
-        item = data.get(api_key)
-        if item:
-            result[out_key] = {
-                "cotacao": item.get("bid"),
-                "variacao_pct": item.get("pctChange"),
-                "data": item.get("create_date"),
-            }
-    if not result:
-        return {"available": False, "error": "No currency data parsed"}
-    return {"available": True, **result}
+    for base, out_key in (("USD", "usd_brl"), ("EUR", "eur_brl")):
+        fx = _fetch_json_sync(f"https://api.frankfurter.dev/v1/latest?base={base}&symbols=BRL")
+        if isinstance(fx, dict):
+            brl = (fx.get("rates") or {}).get("BRL")
+            if brl:
+                result[out_key] = {"cotacao": brl, "data": fx.get("date")}
+    if result:
+        return {"available": True, "fonte": "frankfurter", **result}
+
+    return {"available": False, "error": "Currency rates not available"}
 
 
 def fetch_all_macro_data() -> dict:
