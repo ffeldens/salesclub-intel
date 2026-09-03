@@ -113,9 +113,11 @@ def _build_data_context(client: Client, news: dict, macro: dict, trends: dict) -
     if articles:
         parts.append("### NOTÍCIAS REAIS COLETADAS (Google News — use SOMENTE estas em top_news e nos movimentos de concorrentes)")
         for i, a in enumerate(articles, 1):
+            q = (a.get("query") or "").strip()
+            qtag = f' [busca: "{q}"]' if q else ""
             parts.append(
                 f'[{i}] "{a.get("title", "")}" — {a.get("source", "")} '
-                f'({a.get("date", "s/ data")}) — {a.get("link", "")}'
+                f'({a.get("date", "s/ data")}){qtag} — {a.get("link", "")}'
             )
             snip = (a.get("snippet") or "").strip()
             if snip:
@@ -293,7 +295,10 @@ REGRAS IMPORTANTES:
 - SEPARE FATO DE INFERÊNCIA: o campo "event" deve conter apenas fato ancorado nos dados; quando for leitura/estimativa sua, sinalize no próprio texto ("estimativa", "indício", "não confirmado") — nunca apresente inferência como fato apurado.
 - CONSISTÊNCIA TEMPORAL: confira status atual (acordos, ratificações, safras, cargos) contra a data de HOJE. Não descreva como pendente/futuro algo já vigente.
 - CONCORRENTES: se um concorrente listado não aparecer em nenhum dado/notícia real, não invente movimentos para ele — sinalize que a presença no mercado-alvo não foi confirmada nos dados.
-- Inclua EXATAMENTE 2 insights por capítulo (total: 12 insights)
+- Cada capítulo deve ter ATÉ 2 insights ANCORADOS em dado real. Se um capítulo NÃO tiver sinal real relevante (ex.: nenhuma notícia de tecnologia do setor, nenhum dado demográfico específico além do total populacional), NÃO preencha com item não relacionado nem repita notícia usada em outro capítulo: escreva 1 único insight declarando honestamente a ausência de sinal e o que a empresa deveria monitorar. É melhor 1 insight honesto do que 2 genéricos.
+- ROTEAMENTO POR BUSCA: cada notícia traz a BUSCA que a originou (ex.: [busca: "... tecnologia inovação"]). Use as notícias de busca TECNOLÓGICA no capítulo 'tecnologia' e as de busca de CONSUMIDOR/COMPORTAMENTO no capítulo 'demograficos'. Uma notícia só pode ancorar UM capítulo — não recicle o mesmo fato em capítulos diferentes.
+- DEMOGRAFIA: o total populacional do Brasil NÃO é um insight — é dado de contexto. O capítulo 'demograficos' deve trazer TENDÊNCIA ou COMPORTAMENTO real do consumidor do setor (formação de domicílios, envelhecimento, home office, aluguel vs. compra, renda/consumo regional, urbanização). Sem sinal real, declare a ausência em 1 insight em vez de citar só a população.
+- TECNOLOGIA: o Google Trends (interesse de busca) NÃO substitui tendência tecnológica. O capítulo 'tecnologia' deve trazer avanço técnico real do setor (materiais, processos, e-commerce/visualização, automação) das notícias tecnológicas; sem sinal, declare a ausência honestamente.
 - Inclua 3-4 oportunidades e 3-4 ameaças na revisão OT
 - Inclua 6-8 notícias em top_news (mix Brasil/mundo), todas ancoradas nos dados reais
 - Cada insight deve ter no máximo 3 frases para event e 3 frases para insight
@@ -347,8 +352,22 @@ class ReportGeneratorService:
 
             # 1. Coletar DADOS REAIS (notícias, IBGE, Google Trends) — cada fonte é non-fatal
             keywords = client.market_keywords or [client.market_scope]
-            # Mercado + até 5 concorrentes (limita chamadas SerpApi/custo)
-            news_queries = ([client.market_scope] + [c.company_name for c in client.competitors])[:6]
+            # Consultas TEMÁTICAS: alimentam as seções que antes ficavam sem dado
+            # (tecnologia dependia só do Google Trends; demografia só da população).
+            # O Google News RSS AND-eia todos os termos → queries CURTAS (1 keyword +
+            # 1 termo temático) retornam; queries longas voltam vazias. Validado ao vivo.
+            kw1 = (client.market_keywords or [client.market_scope])[0]
+            tema_queries = [
+                f"{kw1} inovação",     # → capítulo 'tecnologia'
+                f"{kw1} consumidor",   # → capítulo 'demograficos'
+            ]
+            # Ordem garante cota das temáticas (vêm antes dos concorrentes, que
+            # de outro modo encheriam o total_cap): mercado + 2 temáticas + até 5 conc.
+            news_queries = (
+                [client.market_scope]
+                + tema_queries
+                + [c.company_name for c in client.competitors][:5]
+            )
             try:
                 # Padrão GRATUITO: Google News RSS (sem key). Se houver
                 # SERPAPI_API_KEY, usa a SerpApi (mais rica) e cai pro RSS se ela

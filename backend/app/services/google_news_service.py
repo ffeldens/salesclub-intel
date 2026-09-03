@@ -36,8 +36,8 @@ def _fetch_rss(query: str, hl: str, gl: str, ceid: str) -> str | None:
 
 def fetch_market_news_rss(
     queries: list[str],
-    max_per_query: int = 6,
-    total_cap: int = 18,
+    max_per_query: int = 5,
+    total_cap: int = 30,
     hl: str = "pt-BR",
     gl: str = "BR",
     ceid: str = "BR:pt-419",
